@@ -484,8 +484,9 @@ def main():
                        help='Random seed')
     parser.add_argument('--ensemble-mode', type=str, default='logits', choices=['logits', 'features'],
                        help='Meta-learner input mode: logits (default) or features (penultimate layer features)')
-    parser.add_argument('--train-model', type=str, default='linear', choices=['linear', 'XGBoost', 'MLP'],
-                       help='Meta-learner model type: linear (linear regression), XGBoost (gradient boosting), or MLP (multilayer perceptron)')
+    parser.add_argument('--train-model', type=str, default='linear',
+                       choices=['linear', 'XGBoost', 'MLP', 'weighted', 'weighted_calibrated'],
+                       help='Meta-learner type; weighted_calibrated fits a temperature on C2 logits')
     
     # Hydra support
     parser.add_argument('--hydra', action='store_true', 

@@ -3,4 +3,4 @@ configs:
 - results/Strings_plant50_bf16/esm2_15b/sepal-ppi-projector-feature-contant/best_config.yaml
 mode: logits
 debug: false
-train_model: weighted
+train_model: weighted_calibrated

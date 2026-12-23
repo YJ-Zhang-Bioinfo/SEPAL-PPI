@@ -10,6 +10,8 @@ import pickle
 import json
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize
+from scipy.special import expit
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 from sklearn.linear_model import LogisticRegression
@@ -22,6 +24,8 @@ from src.inference import InferenceEngine
 
 class WeightedEnsemble:
     """Simple weighted ensemble model."""
+    temperature = 1.0  # Also applies to uncalibrated models saved before this field existed.
+
     def __init__(self, weights: List[float]):
         self.weights = np.array(weights)
         self.classes_ = np.array([0, 1])
@@ -33,12 +37,25 @@ class WeightedEnsemble:
         # No training needed
         pass
 
+    def fit_temperature(self, X, y):
+        """Minimise C2 binary negative log likelihood with the AP-selected weights fixed."""
+        scores = np.asarray(X, dtype=np.float64) @ self.weights
+        labels = np.asarray(y)
+        if (scores.ndim != 1 or labels.shape != scores.shape or not np.isfinite(scores).all()
+                or not np.array_equal(np.unique(labels), [0, 1])):
+            raise ValueError('Temperature fitting requires finite logits and both binary classes')
+
+        def objective(log_t):
+            prob = np.clip(expit(scores / np.exp(log_t[0])), 1e-12, 1 - 1e-12)
+            return -np.mean(labels * np.log(prob) + (1 - labels) * np.log1p(-prob))
+
+        result = minimize(objective, [0.0], method='L-BFGS-B', bounds=[(-10.0, 10.0)])
+        if not result.success or not np.isfinite(result.fun):
+            raise RuntimeError(f'Temperature fitting failed: {result.message}')
+        self.temperature = float(np.exp(result.x[0]))
+
     def predict_proba(self, X):
-        # X contains logits from sub-models
-        # Weighted sum of logits
-        final_logits = np.dot(X, self.weights)
-        # Convert to probabilities using sigmoid
-        final_prob = 1 / (1 + np.exp(-final_logits))
+        final_prob = expit(np.dot(X, self.weights) / self.temperature)
         return np.vstack([1 - final_prob, final_prob]).T
     
     def predict(self, X):
@@ -405,12 +422,17 @@ class EnsembleInferenceEngine:
         Args:
             train_data: dictionary with training data
             mode: 'logits' or 'features'
-            model_type: 'linear' or 'weighted'
+            model_type: 'linear', 'weighted' or 'weighted_calibrated'
         """
         if mode not in ['logits', 'features']:
             raise ValueError("mode must be 'logits' or 'features'")
         
         self.logger.info(f"Starting meta-learner training (mode={mode}, type={model_type})...")
+        calibrate = model_type == 'weighted_calibrated'
+        if calibrate:
+            if mode != 'logits' or len(self.model_names) != 2 or not ('c2' in train_data or 'val' in train_data):
+                raise ValueError('Calibrated weighting requires two models and C2/validation logits')
+            model_type = 'weighted'
         
         # collect training data - allow using validation as training (for CV)
         data = None
@@ -584,6 +606,9 @@ class EnsembleInferenceEngine:
                 best_weights = [best_w, 1.0 - best_w]
             
             self.meta_learner = WeightedEnsemble(best_weights)
+            if calibrate:
+                self.meta_learner.fit_temperature(X_train, y_train)
+                self.logger.info(f'C2 temperature: {self.meta_learner.temperature:.8f}')
         else:
             # train logistic regression
             self.meta_learner = LogisticRegression(random_state=42, max_iter=1000)
@@ -634,6 +659,8 @@ class EnsembleInferenceEngine:
             'intercept': float(self.meta_learner.intercept_[0]),
             'coefficients': [float(w) for w in self.meta_learner.coef_[0]]
         }
+        if isinstance(self.meta_learner, WeightedEnsemble):
+            weights_info['temperature'] = self.meta_learner.temperature
         
         weights_path = self.output_dir / "meta_learner_weights.json"
         with open(weights_path, 'w', encoding='utf-8') as f:

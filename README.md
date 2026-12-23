@@ -8,9 +8,11 @@
 
 SEPAL-PPI is a research codebase for protein-protein interaction prediction that combines protein language model embeddings, multimodal structural features, and ensemble inference. This repository is intended for full training, feature generation, benchmark reproduction, and research-oriented prediction workflows.
 
-## Quickly start inferring PPI at the plant proteome level
+## SEPAL plant interaction resource
 
-If you only need prediction on new sequences or a small custom dataset, the recommended workflow is the standalone pip package **`onestep-sepal-ppi`**, rather than the full research repository.
+Search ranked partners in [SEPAL Web](https://www.sepal.website/protein/) or see the [191-species network archive](https://doi.org/10.5281/zenodo.25537296) for offline retrieval with `query.py`.
+
+For new sequences, use [onestep-sepal-ppi 0.9.5](https://pypi.org/project/onestep-sepal-ppi/0.9.5/) and the [stCore24 checkpoints](https://huggingface.co/remilia495/sepal-ppi/tree/90f1e2e7be5701c0356a267977081deda590483a/sepal-stCore24). The example below uses the retrained INT4 predictor with NetSurfP-3.0 descriptors. The CLI default is BF16.
 
 Example setup:
 
@@ -21,10 +23,10 @@ conda activate sepal
 pip install torch==2.4.1 torchvision==0.19.1 torchaudio==2.4.1 --index-url https://download.pytorch.org/whl/cu124
 pip install --no-build-isolation flash-attn
 pip install esm-efficient
-pip install onestep-sepal-ppi
+pip install onestep-sepal-ppi==0.9.5
 ```
 
-Then initialize the runtime config and run one-step prediction:
+Provide a local ESM-2 15B backbone, configure NetSurfP-3.0, and supply a CSV with `protein1,protein2` as its header and identifiers matching the FASTA:
 
 ```bash
 sepal-ppi setup --ini-path /path/to/nsp3_env_config.ini
@@ -34,13 +36,28 @@ sepal-ppi prepare \
   --output-dir /path/to/mutifeature
 
 sepal-ppi predict \
-  --esm-precision bf16 \
-  --esm-model esm2_15b \
+  --esm-precision int4 \
+  --esm-weights /path/to/esm2_15b.safetensors \
   --multifeature-dir /path/to/mutifeature \
   --interaction-list /path/to/pairs.csv \
   --fasta /path/to/input.fasta \
   --output-dir results/simple-predict
 ```
+
+In `ensemble_predictions.csv`, `score` is the raw weighted logit. Use **`ensemble_probability >= 0.70`** for the archive threshold. The archive covers within-species, non-self pairs of proteins up to 750 residues; local prediction supports longer sequences.
+
+## Training and evaluation data (Table S3)
+
+| Panel | Files | Pairs | Proteins |
+|---|---|---:|---:|
+| stCore24 (C1) | [Strings_plant50](dataset/Strings_plant50/) | 311,679 | 9,599 |
+| stAra (C1) | [stAra](dataset/stAra/) | 255,992 | 5,424 |
+| stEx47 | [pairs.tsv](predict/stEx47/pairs.tsv), [protein.fasta](predict/stEx47/protein.fasta) | 258,500 | 36,586 |
+| stGly | [Gly](predict/Gmax/Gly/), [subset.fasta](predict/Gmax/Gly/subset.fasta) | 370,920 | 4,445 |
+
+The STRING v12.0 training splits `c1Train.txt`, `c2Test.txt` (validation) and `c3Test.txt` are headerless, tab-separated `protein1`, `protein2`, `label` files. Use the root of `Strings_plant50`, not `withGly`. The stAra comparison uses its own Arabidopsis splits, distinct from `Interact_Ara`.
+
+The stEx47 TSV includes species and similarity strata. The four headerless stGly CSVs use the same three columns as the training splits: `hh70` = HH, `hh50` = MM, `hl` = HV and `ll` = VV. Label 1 denotes a positive and 0 a sampled unlabelled pair. For CLI input, export just the two protein columns with a CSV header, preserving row order.
 
 ---
 ## For the installation of a complete framework project
@@ -126,7 +143,7 @@ python -m http.server 2345
 
 Open `http://localhost:2345/prediction_results.html` to inspect prediction tables, ensemble scores, interpretability outputs, and downloadable CSV files.
 
-## Reproducing the paper workflow
+## Research workflows
 
 Example for the Human benchmark:
 
@@ -138,24 +155,13 @@ python sepal-ppi.py \
   --predict-prot-feature-folder mutifeature/Human
 ```
 
-Reproducing the paper workflow
-To reproduce all training runs reported in the manuscript, pre-written batch scripts are provided under config/batch/. Simply run the script corresponding to the dataset/configuration you need:
-bash# Available scripts
-```
-# train_Human.sh
-# train_Interact_Ara.sh
-# train_Strings_plant50bf16.sh
-# train_Strings_plant50int4.sh
-# train_Strings_plant50int8.sh
-```
-# Example: reproduce the Strings_plant50 int4 run
-`bash config/batch/train_Strings_plant50int4.sh`
+### Training stCore24
 
-# Example: reproduce the Human benchmark
-`bash config/batch/train_Human.sh`
-Each script runs the complete pipeline end-to-end (embedding generation → base model → fusion finetune → residue-level model → CIS → ensemble) without further manual intervention.
+The [INT4](config/batch/train_Strings_plant50int4.sh) and [BF16](config/batch/train_Strings_plant50bf16.sh) scripts train the two-branch model and include a soybean prediction example. Prepare the features in `mutifeature/Strings_plant50` and `predict/Gmax/Gly/mutifeature` first. The research scripts use a 1,000-residue limit; use the frozen CLI above for full-length predictions.
 
-Training on your own data
+`weighted_calibrated` selects the global and residue weights by C2 average precision, then fits a positive temperature on C2 by minimising binary negative log likelihood. The reported probability is `sigmoid(weighted_logit / temperature)`. The fit is saved in `meta_learner_weights.json` and `meta_learner.pkl`. The original `weighted` mode keeps temperature 1.
+
+### Training on your own data
 The full training pipeline consists of seven sequential steps. The example below uses <your_dataset> as a placeholder — substitute your actual dataset name and paths throughout.
 Step 0: Prepare multimodal features
 ```bash
@@ -211,9 +217,6 @@ python sepal-ppi.py \
   --epochs 10 \
   --output-dir results/<your_dataset>/esm2_15b/sepal-ppi-projector-feature-contant
 ```
-Note: After this step you may remove the intermediate raw embedding LMDB to save disk space:
-bashrm emb/<your_dataset>/esm2_15b.<your_dataset>.lmdb/noCLSeos.lmdb
-
 Step 6: Train the CIS model
 ```bash
 python sepal-ppi.py \
@@ -230,7 +233,7 @@ python sepal-ppi.py \
   --predict-prot-feature-folder mutifeature/<your_dataset> \
   --output-dir results/<your_dataset>/esm2_15b/cis_residue_ensemble
 ```
-Tip: For a fully worked concrete example of each step above, refer to config/batch/train_Strings_plant50int4.sh. The paper-reproduction scripts in config/batch/ follow exactly this seven-step structure with dataset-specific paths and hyperparameters already filled in.
+For an example of all seven steps, see [the INT4 script](config/batch/train_Strings_plant50int4.sh).
 
 ## Repository layout
 

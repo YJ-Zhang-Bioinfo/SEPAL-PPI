@@ -39,14 +39,13 @@ python emb_tools/creatlmdbbyesme.py \
 python sepal-ppi.py --hydra --config Strings_plant50_bf16/sepal-ppi-projector-feature-contant --epochs 10 \
   --output-dir results/Strings_plant50_bf16/esm2_15b/sepal-ppi-projector-feature-contant
 
-rm emb/Strings_plant50_bf16/esm2_15b.Strings_plant50_bf16.lmdb/noCLSeos.lmdb
 # 步骤6: CIS 推理训练
 python sepal-ppi.py --hydra --config Strings_plant50_bf16/sepal-ppi-cis --epochs 50 \
   --output-dir results/Strings_plant50_bf16/esm2_15b/sepal-ppi-cis
 
 # 步骤7: 集成训练
 python sepal-ppi.py --mode ensemble_train --ensemble-config config/sepal-ppi/Strings_plant50_bf16/esm_ensemble.yaml \
-  --predict-prot-feature-folder mutifeature/Strings_plant50_bf16 --output-dir results/Strings_plant50_bf16/esm2_15b/cis_residue_ensemble
+  --predict-prot-feature-folder mutifeature/Strings_plant50 --output-dir results/Strings_plant50_bf16/esm2_15b/cis_residue_ensemble
 
 
 
@@ -74,5 +73,4 @@ python sepal-ppi.py --mode ensemble_predict --config config/predict/st50_cis_fea
 python sepal-ppi.py --mode ensemble_predict --config config/predict/st50_cis_feature_bf16/predict_Gly_ll.yaml  \
   --output-dir results/Strings_plant50_bf16/gly/ll \
   --predict-prot-feature-folder predict/Gmax/Gly/mutifeature
-
 

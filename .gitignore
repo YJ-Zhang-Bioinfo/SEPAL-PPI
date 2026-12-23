@@ -70,11 +70,16 @@ dataset/Human/Bernett_benchmarking_TSV
 mutifeature/*/pdb_generated.fasta
 predict/*/*/prediction_proteins.fasta
 predict/*
+!predict/stEx47/
+predict/stEx47/*
+!predict/stEx47/pairs.tsv
+!predict/stEx47/protein.fasta
 !predict/Gmax/
 predict/Gmax/*
 !predict/Gmax/Gly/
 predict/Gmax/Gly/*
 !predict/Gmax/Gly/**/*.csv
+!predict/Gmax/Gly/subset.fasta
 dataset/Fta
 mutifeature/Human
 image/

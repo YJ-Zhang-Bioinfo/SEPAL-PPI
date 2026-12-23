@@ -1,0 +1,13 @@
+defaults:
+  - default_nolr
+  - _self_
+
+epochs: 10
+gradient_accumulation:
+  enabled: true
+  steps: 4
+lr_scheduler:
+  warmup:
+    enabled: false
+class_imbalance:
+  enabled: false
